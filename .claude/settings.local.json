@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__*"
+    ],
+    "deny": []
+  },
+  "enableAllProjectMcpServers": true,
+  "enabledMcpjsonServers": [
+    "playwright",
+    "duckduckgo",
+    "jira_mcp"
+  ]
+}

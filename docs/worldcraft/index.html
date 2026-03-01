@@ -1,0 +1,188 @@
+<!DOCTYPE HTML>
+<html lang="en">
+
+<head>
+  <title>Worldcraft</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen&display=swap" rel="stylesheet">
+  <style type="text/css">
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      background-color: #222;
+      margin: 0px;
+      overflow: hidden;
+      font-family: 'Silkscreen', 'Segoe UI', Arial, sans-serif;
+    }
+
+    /* ── Crosshair — Minecraft thin white cross ── */
+    #reticle {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 26px;
+      height: 26px;
+      margin: -13px 0 0 -13px;
+      z-index: 99;
+      pointer-events: none;
+    }
+
+    #reticle::before,
+    #reticle::after {
+      content: '';
+      position: absolute;
+      background: rgba(255, 255, 255, 0.9);
+      mix-blend-mode: difference;
+    }
+
+    #reticle::before {
+      top: 50%;
+      left: 50%;
+      width: 18px;
+      height: 2px;
+      transform: translate(-50%, -50%);
+    }
+
+    #reticle::after {
+      top: 50%;
+      left: 50%;
+      width: 2px;
+      height: 18px;
+      transform: translate(-50%, -50%);
+    }
+
+    /* ── Controls overlay ── */
+    #controls {
+      position: fixed;
+      top: 8px;
+      left: 8px;
+      z-index: 100;
+      color: #eee;
+      font-size: 10px;
+      line-height: 1.8;
+      text-shadow: 2px 2px 0px #3f3f3f;
+      background-color: rgba(0, 0, 0, 0.45);
+      padding: 8px 12px;
+      pointer-events: none;
+    }
+
+    #controls kbd {
+      background: rgba(255, 255, 255, 0.12);
+      padding: 1px 5px;
+      font-family: 'Silkscreen', monospace;
+      font-size: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+    }
+
+    /* ── Hotbar — raised Minecraft-style frame ── */
+    #hotbar {
+      position: fixed;
+      bottom: 4px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 100;
+      display: flex;
+      gap: 0px;
+      background: #8B8B8B;
+      padding: 2px;
+      border-style: solid;
+      border-width: 3px 4px 4px 3px;
+      border-color: #c6c6c6 #2d2d2d #2d2d2d #c6c6c6;
+      pointer-events: none;
+      image-rendering: pixelated;
+    }
+
+    /* ── Slot — inset (depressed) beveled look ── */
+    .hotbar-slot {
+      width: 44px;
+      height: 44px;
+      border-style: solid;
+      border-width: 2px;
+      border-color: #373737 #c6c6c6 #c6c6c6 #373737;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      background: #575757;
+      margin: 0;
+      padding: 0;
+    }
+
+    /* ── Selected slot — raised highlight frame ── */
+    .hotbar-slot.selected {
+      border-width: 2px;
+      border-color: #fefefe #616161 #616161 #fefefe;
+      background: #8b8b8b;
+    }
+
+    /* ── Texture / color icon inside slot ── */
+    .slot-icon {
+      width: 32px;
+      height: 32px;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    /* ── Tool emoji centered in slot ── */
+    .slot-tool {
+      font-size: 22px;
+      line-height: 32px;
+      text-align: center;
+      width: 32px;
+      height: 32px;
+      filter: drop-shadow(1px 1px 0px rgba(0,0,0,0.4));
+    }
+
+    /* ── Selected block name — Minecraft style with fade ── */
+    #selected-block-name {
+      position: fixed;
+      bottom: 66px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 100;
+      color: #fff;
+      font-size: 14px;
+      font-family: 'Silkscreen', sans-serif;
+      text-shadow: 2px 2px 0px #3f3f3f;
+      pointer-events: none;
+      white-space: nowrap;
+      opacity: 1;
+      transition: opacity 0.6s ease-out;
+    }
+
+    #selected-block-name.fading {
+      opacity: 0;
+    }
+  </style>
+  <script type="module" crossorigin src="../assets/worldcraft.fffa856d.js"></script>
+  <link rel="modulepreload" crossorigin href="../assets/babylon.2221574f.js">
+</head>
+
+<body>
+  <!-- Crosshair -->
+  <div id="reticle"></div>
+
+  <!-- Controls HUD -->
+  <div id="controls">
+    <kbd>WASD</kbd> Move &nbsp; <kbd>Space</kbd> Jump &nbsp; <kbd>L-Shift</kbd> Sprint<br>
+    <kbd>LMB</kbd> Break &nbsp; <kbd>RMB</kbd>/<kbd>E</kbd> Place<br>
+    <kbd>MMB</kbd>/<kbd>Q</kbd> Pick block<br>
+    <kbd>1-8</kbd> Select slot &nbsp; <kbd>Scroll</kbd> Cycle<br>
+    <kbd>Z</kbd> Toggle zoom &nbsp; <kbd>P</kbd> Pause
+  </div>
+
+  <!-- Selected block name -->
+  <div id="selected-block-name"></div>
+
+  <!-- Hotbar — built dynamically by actions.js -->
+  <div id="hotbar"></div>
+
+  
+</body>
+
+</html>
