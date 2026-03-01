@@ -5,6 +5,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color'
 
 import { noa } from './engine'
 import { setMeshShadows } from './shadows'
+import { decay } from './utils'
 
 
 /*
@@ -238,7 +239,7 @@ sleeveRight.material = shirtMat
 sleeveRight.parent = armRightPivot
 sleeveRight.position.y = -0.18 * S
 
-// --- Pickaxe (held in right hand) ---
+// --- Pickaxe (held in right hand — third-person) ---
 // Materials for the pickaxe
 var pickHandleMat = noa.rendering.makeStandardMaterial('pick_handle')
 pickHandleMat.diffuseColor = new Color3(0.45, 0.30, 0.15)
@@ -260,22 +261,85 @@ pickHandle.material = pickHandleMat
 pickHandle.parent = armRightPivot
 pickHandle.position.set(0, -0.72 * S, 0.06 * S)
 
-// Head — a flat wedge across the top of the handle
+// Head — a flat wedge extending forward along Z (depth)
 var pickHeadMesh = CreateBox('player-pick-head', {
-    width: 0.30 * S, height: 0.08 * S, depth: 0.06 * S
+    width: 0.06 * S, height: 0.08 * S, depth: 0.30 * S
 }, scene)
 pickHeadMesh.material = pickHeadMat
 pickHeadMesh.parent = armRightPivot
 pickHeadMesh.position.set(0, -0.48 * S, 0.06 * S)
 
-// Pointed tip on left side of the pick head
+// Pointed tip on the front of the pick head (extends forward along Z)
 var pickTip = CreateBox('player-pick-tip', {
-    width: 0.10 * S, height: 0.06 * S, depth: 0.05 * S
+    width: 0.05 * S, height: 0.06 * S, depth: 0.10 * S
 }, scene)
 pickTip.material = pickHeadMat
 pickTip.parent = armRightPivot
-pickTip.position.set(-0.18 * S, -0.48 * S, 0.06 * S)
-pickTip.rotation.z = -0.4  // angle the tip downward
+pickTip.position.set(0, -0.48 * S, -0.14 * S)
+pickTip.rotation.x = -0.4  // angle the tip downward
+
+
+// ============================================================
+//   First-person pickaxe (attached to camera, Minecraft-style)
+// ============================================================
+
+// Reuse existing materials for the first-person pickaxe
+// (pickHandleMat, pickHeadMat, and skinMat are defined above with the same colors)
+
+// Root pivot for the first-person arm+pickaxe, parented to the camera
+var camera = noa.rendering.camera
+var fpRoot = new Mesh('fp-pick-root', scene)
+fpRoot.isVisible = false
+fpRoot.parent = camera
+
+// Position the arm in bottom-right of view (like Minecraft)
+fpRoot.position.set(0.35, -0.32, 0.5)
+// Tilt the arm to hold the pickaxe at an angle
+fpRoot.rotation.set(-0.4, -0.3, 0.3)
+
+// First-person hand/arm
+var fpArm = CreateBox('fp-arm', {
+    width: 0.08, height: 0.30, depth: 0.08
+}, scene)
+fpArm.material = skinMat
+fpArm.parent = fpRoot
+fpArm.position.set(0, 0, 0)
+
+// First-person pickaxe handle
+var fpHandle = CreateBox('fp-pick-handle', {
+    width: 0.03, height: 0.35, depth: 0.03
+}, scene)
+fpHandle.material = pickHandleMat
+fpHandle.parent = fpRoot
+fpHandle.position.set(0, 0.15, 0.02)
+
+// First-person pickaxe head — extends along Z (forward) so it faces the right way
+var fpHead = CreateBox('fp-pick-head-mesh', {
+    width: 0.03, height: 0.05, depth: 0.18
+}, scene)
+fpHead.material = pickHeadMat
+fpHead.parent = fpRoot
+fpHead.position.set(0, 0.32, 0.02)
+
+// First-person pickaxe tip — pointed end extends forward along Z
+var fpTip = CreateBox('fp-pick-tip', {
+    width: 0.025, height: 0.04, depth: 0.06
+}, scene)
+fpTip.material = pickHeadMat
+fpTip.parent = fpRoot
+fpTip.position.set(0, 0.32, -0.10)
+fpTip.rotation.x = -0.4
+
+// Collect all first-person meshes
+var fpMeshes = fpRoot.getChildMeshes()
+fpMeshes.forEach(function (m) {
+    noa.rendering.addMeshToScene(m)
+    // Don't cast shadows from the first-person hand
+})
+
+// Track visibility state to avoid redundant per-frame updates
+var fpVisible = true
+var bodyVisible = true
 
 // --- Left Leg ---
 var legLeftPivot = new Mesh('player-leg-l-pivot', scene)
@@ -359,21 +423,85 @@ var HEAD_BOB_AMOUNT = 0.02
 var SPRINT_SPEED_MULT = 1.6  // animation speed multiplier when sprinting
 var FADE_CUTOFF = 1.5        // hide character when zoom below this
 
+// ---- Mining swing animation state ----
+var mineSwingPhase = 0       // 0 = idle, >0 = swinging
+var MINE_SWING_DURATION = 0.3  // seconds per swing
+var MINE_SWING_ANGLE = 1.2   // how far the arm/pick swings forward (radians)
+var FP_SWING_ANGLE = 0.9     // first-person swing angle (forward-down arc)
+var FP_REST_ROT_X = -0.4     // rest rotation for fp root
+var FP_REST_ROT_Y = -0.3
+var FP_REST_ROT_Z = 0.3
+
+// Listen for fire input to trigger swing
+noa.inputs.down.on('fire', function () {
+    if (mineSwingPhase <= 0) {
+        mineSwingPhase = MINE_SWING_DURATION
+    }
+})
+
 noa.on('beforeRender', function (dt) {
     var moveState = noa.entities.getMovement(eid)
     if (!moveState) return
+
+    var dtSec = dt / 1000
 
     // ---- Rotate character to face camera heading ----
     root.rotation.y = noa.camera.heading
 
     // ---- Hide/show character based on zoom (first-person fix) ----
     var zoom = noa.camera.currentZoom
-    var shouldShow = (zoom >= FADE_CUTOFF)
-    allPlayerMeshes.forEach(function (m) {
-        if (m.isVisible !== undefined) {
-            noa.rendering.setMeshVisibility(m, shouldShow)
+    var shouldShowBody = (zoom >= FADE_CUTOFF)
+    var shouldShowFP = (zoom < FADE_CUTOFF)
+
+    // Hide/show third-person body (only when visibility changes)
+    if (bodyVisible !== shouldShowBody) {
+        bodyVisible = shouldShowBody
+        allPlayerMeshes.forEach(function (m) {
+            if (m.isVisible !== undefined) {
+                noa.rendering.setMeshVisibility(m, shouldShowBody)
+            }
+        })
+    }
+
+    // Hide/show first-person pickaxe
+    if (fpVisible !== shouldShowFP) {
+        fpVisible = shouldShowFP
+        fpMeshes.forEach(function (m) {
+            noa.rendering.setMeshVisibility(m, shouldShowFP)
+        })
+    }
+
+    // ---- Mining swing animation ----
+    var swingOffset = 0
+    var fpSwingOffset = 0
+
+    if (mineSwingPhase > 0) {
+        mineSwingPhase -= dtSec
+        if (mineSwingPhase < 0) mineSwingPhase = 0
+
+        // Progress: 0 (start of swing) to 1 (end / return to rest)
+        var t = 1 - (mineSwingPhase / MINE_SWING_DURATION)
+        // Quick chop forward-down, then ease back up
+        // First 40% of time: fast swing down; last 60%: ease back
+        var swing
+        if (t < 0.4) {
+            // Fast downward chop (0→1 over first 40%)
+            swing = t / 0.4
+        } else {
+            // Ease back to rest (1→0 over remaining 60%)
+            var returnT = (t - 0.4) / 0.6
+            swing = 1 - returnT * returnT  // quadratic ease-out
         }
-    })
+
+        swingOffset = swing * MINE_SWING_ANGLE
+        fpSwingOffset = swing * FP_SWING_ANGLE
+    }
+
+    // ---- First-person pickaxe swing ----
+    // Positive rotation.x swings forward-down (like a chopping motion)
+    fpRoot.rotation.x = FP_REST_ROT_X + fpSwingOffset
+    fpRoot.rotation.y = FP_REST_ROT_Y
+    fpRoot.rotation.z = FP_REST_ROT_Z
 
     // ---- Walking animation ----
     var isMoving = moveState.running
@@ -381,26 +509,39 @@ noa.on('beforeRender', function (dt) {
 
     if (isMoving) {
         var speedMult = isSprinting ? SPRINT_SPEED_MULT : 1
-        walkPhase += ARM_SWING_SPEED * speedMult * (dt / 1000)
+        walkPhase += ARM_SWING_SPEED * speedMult * dtSec
 
         var armSwing = Math.sin(walkPhase) * ARM_SWING_ANGLE
         var legSwing = Math.sin(walkPhase) * LEG_SWING_ANGLE
 
-        // Arms swing opposite to legs
+        // Arms swing opposite to legs, plus mining swing on right arm
         armLeftPivot.rotation.x = armSwing
-        armRightPivot.rotation.x = -armSwing
+        armRightPivot.rotation.x = -armSwing + swingOffset
         legLeftPivot.rotation.x = -legSwing
         legRightPivot.rotation.x = legSwing
 
         // Subtle head bob
         head.position.y = 1.5 * S + Math.sin(walkPhase * 2) * HEAD_BOB_AMOUNT
         hairTop.position.y = 1.78 * S + Math.sin(walkPhase * 2) * HEAD_BOB_AMOUNT
+
+        // Subtle first-person bob when walking
+        if (shouldShowFP) {
+            fpRoot.position.x = 0.35 + Math.sin(walkPhase) * 0.01
+            fpRoot.position.y = -0.32 + Math.sin(walkPhase * 2) * 0.008
+        }
     } else {
-        // Smoothly return to neutral pose
-        armLeftPivot.rotation.x *= 0.85
-        armRightPivot.rotation.x *= 0.85
-        legLeftPivot.rotation.x *= 0.85
-        legRightPivot.rotation.x *= 0.85
+        // Smoothly return to neutral pose (add mining swing to right arm)
+        var decay85 = decay(0.85, dt)
+        armLeftPivot.rotation.x *= decay85
+        armRightPivot.rotation.x = armRightPivot.rotation.x * decay85 + swingOffset
+        legLeftPivot.rotation.x *= decay85
+        legRightPivot.rotation.x *= decay85
+
+        // Reset first-person position
+        if (shouldShowFP) {
+            fpRoot.position.x = 0.35
+            fpRoot.position.y = -0.32
+        }
     }
 })
 

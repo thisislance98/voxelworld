@@ -4,7 +4,9 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 
 import { noa } from './engine'
-import { setMeshShadows } from './shadows'
+import { setCreatureShadows } from './shadows'
+import { decay, smooth, getTerrainHeight, registerCreatureMesh } from './utils'
+import { registerCreature, isCreatureEnabled } from './settings'
 
 
 /*
@@ -279,12 +281,9 @@ function createElephantMesh() {
     tailTuft.parent = root
     tailTuft.position.set(0, -0.02, -0.62)
 
-    // Register all child meshes with noa's rendering + shadows
-    var allMeshes = root.getChildMeshes()
-    allMeshes.forEach(function (m) {
-        noa.rendering.addMeshToScene(m)
-        setMeshShadows(m, true)
-    })
+    // Register all child meshes with noa's rendering
+    // Elephants fly low, so only the body casts shadow (keeps shadow map light)
+    registerCreatureMesh(root, [body], setCreatureShadows)
 
     return {
         root: root,
@@ -372,7 +371,16 @@ function spawnElephant(px, py, pz) {
 //   Initial spawn (delayed for terrain)
 // ============================================================
 
-setTimeout(function () {
+function removeAllElephants() {
+    for (var i = elephantEntities.length - 1; i >= 0; i--) {
+        noa.entities.deleteEntity(elephantEntities[i].eid)
+    }
+    elephantEntities.length = 0
+    console.log('[worldcraft] All elephants removed')
+}
+
+function spawnAllElephants() {
+    if (!isCreatureEnabled('elephants')) return
     var playerPos = noa.entities.getPositionData(noa.playerEntity).position
     herdCenter.x = playerPos[0] + (Math.random() - 0.5) * 15
     herdCenter.y = FLY_MIN_Y + Math.random() * (FLY_MAX_Y - FLY_MIN_Y) * 0.5
@@ -388,6 +396,15 @@ setTimeout(function () {
     }
 
     console.log('[worldcraft] Spawned', NUM_ELEPHANTS, 'flying elephants!')
+}
+
+registerCreature('elephants', 'Flying Elephants', {
+    onEnable: function () { spawnAllElephants() },
+    onDisable: function () { removeAllElephants() },
+})
+
+setTimeout(function () {
+    spawnAllElephants()
 }, 5000)  // after birds (4500)
 
 
@@ -494,7 +511,7 @@ function updateElephantAI(elephant, dt) {
     }
 
     // Avoid terrain
-    var groundY = getTerrainHeightFast(Math.floor(pos[0]), Math.floor(pos[2]))
+    var groundY = getTerrainHeight(Math.floor(pos[0]), Math.floor(pos[2]))
     var clearance = pos[1] - groundY
     if (clearance < 6) {
         steerY += (6 - clearance) * 3.0
@@ -506,9 +523,11 @@ function updateElephantAI(elephant, dt) {
     elephant.vz += steerZ * dtSec * 0.8
 
     // Dampen — elephants feel heavy, slow to change direction
-    elephant.vx *= 0.995
-    elephant.vy *= 0.99
-    elephant.vz *= 0.995
+    var dampXZ = decay(0.995, dt)
+    var dampY = decay(0.99, dt)
+    elephant.vx *= dampXZ
+    elephant.vy *= dampY
+    elephant.vz *= dampXZ
 
     // Clamp speed
     var speed = Math.sqrt(elephant.vx * elephant.vx + elephant.vy * elephant.vy + elephant.vz * elephant.vz)
@@ -568,18 +587,6 @@ function updateElephantAI(elephant, dt) {
 
 
 // ============================================================
-//   Terrain height helper
-// ============================================================
-
-function getTerrainHeightFast(x, z) {
-    for (var y = 50; y > 0; y--) {
-        if (noa.getBlock(x, y, z) !== 0) return y + 1
-    }
-    return 15
-}
-
-
-// ============================================================
 //   Ear flap, trunk, and leg animation
 // ============================================================
 
@@ -625,7 +632,7 @@ function animateElephant(elephant, dt) {
     var cross = elephant.vx * facingZ - elephant.vz * facingX
     var targetBank = -cross * 0.15
     targetBank = Math.max(-0.3, Math.min(0.3, targetBank))
-    elephant.bankAngle += (targetBank - elephant.bankAngle) * 0.05  // slow, heavy banking
+    elephant.bankAngle += (targetBank - elephant.bankAngle) * smooth(0.05, dt)  // slow, heavy banking
     mesh.root.rotation.z = elephant.bankAngle
 
     // --- Leg dangling animation (legs sway gently in flight) ---

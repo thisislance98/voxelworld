@@ -4,7 +4,9 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 
 import { noa } from './engine'
-import { setMeshShadows } from './shadows'
+import { setCreatureShadows } from './shadows'
+import { decay, getTerrainHeight, registerCreatureMesh } from './utils'
+import { registerCreature, isCreatureEnabled } from './settings'
 
 
 /*
@@ -173,14 +175,7 @@ function createPigMesh() {
     tail.position.set(0, 0.42, -0.42)
     tail.rotation.x = -0.4
 
-    // Register each child mesh with noa's scene octree so they actually render.
-    // noa only adds the root to its dynamic render list, so children must be
-    // added explicitly.
-    var allMeshes = root.getChildMeshes()
-    allMeshes.forEach(function (m) {
-        noa.rendering.addMeshToScene(m)
-        setMeshShadows(m, true)
-    })
+    registerCreatureMesh(root, [body], setCreatureShadows)
 
     return {
         root: root,
@@ -202,15 +197,6 @@ var SPAWN_RADIUS = 25
 
 // track all pig entities for AI + animation
 var pigEntities = []
-
-function getTerrainHeight(x, z) {
-    // probe downward from high up to find the surface
-    for (var y = 40; y > 0; y--) {
-        var block = noa.getBlock(x, y, z)
-        if (block !== 0) return y + 1
-    }
-    return 15
-}
 
 function spawnPig(px, py, pz) {
     var pigMesh = createPigMesh()
@@ -263,7 +249,16 @@ function spawnPig(px, py, pz) {
 //   Initial pig spawn (delayed to let terrain generate)
 // ============================================================
 
-setTimeout(function () {
+function removeAllPigs() {
+    for (var i = pigEntities.length - 1; i >= 0; i--) {
+        noa.entities.deleteEntity(pigEntities[i].eid)
+    }
+    pigEntities.length = 0
+    console.log('[worldcraft] All pigs removed')
+}
+
+function spawnAllPigs() {
+    if (!isCreatureEnabled('pigs')) return
     var playerPos = noa.entities.getPositionData(noa.playerEntity).position
     var spawned = 0
 
@@ -274,7 +269,6 @@ setTimeout(function () {
         var sz = Math.floor(playerPos[2] + Math.sin(angle) * dist)
         var sy = getTerrainHeight(sx, sz)
 
-        // only spawn above sea level (sea level = 8) on solid ground
         if (sy > 10 && sy < 50) {
             spawnPig(sx + 0.5, sy + 0.5, sz + 0.5)
             spawned++
@@ -282,6 +276,15 @@ setTimeout(function () {
     }
 
     console.log('[worldcraft] Spawned', spawned, 'pigs')
+}
+
+registerCreature('pigs', 'Pigs', {
+    onEnable: function () { spawnAllPigs() },
+    onDisable: function () { removeAllPigs() },
+})
+
+setTimeout(function () {
+    spawnAllPigs()
 }, 3000)
 
 
@@ -370,10 +373,11 @@ function animatePig(pig, dt) {
         pig.mesh.root.rotation.y = moveState.heading
     } else {
         // smoothly return legs to neutral
-        legs.fl.rotation.x *= 0.85
-        legs.fr.rotation.x *= 0.85
-        legs.bl.rotation.x *= 0.85
-        legs.br.rotation.x *= 0.85
+        var decay85 = decay(0.85, dt)
+        legs.fl.rotation.x *= decay85
+        legs.fr.rotation.x *= decay85
+        legs.bl.rotation.x *= decay85
+        legs.br.rotation.x *= decay85
 
         // idle tail wiggle
         pig.walkPhase += 1.5 * (dt / 1000)

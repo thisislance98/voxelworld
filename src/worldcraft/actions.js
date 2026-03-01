@@ -1,6 +1,7 @@
 
 import { noa } from './engine'
 import { blockIDs, hotbarBlocks } from './registration'
+import { getShadowCasterCount } from './shadows'
 
 
 /*
@@ -263,6 +264,16 @@ noa.on('afterRender', function () {
             } else if (fps < 50) {
                 el.classList.add('fps-medium')
             }
+        }
+
+        // Show mesh/draw call stats
+        var statsEl = document.getElementById('fps-stats')
+        if (statsEl) {
+            var scene = noa.rendering.getScene()
+            var totalMeshes = scene.meshes.length
+            var activeMeshes = scene.getActiveMeshes().length
+            var shadowCasters = getShadowCasterCount()
+            statsEl.textContent = activeMeshes + '/' + totalMeshes + ' meshes · ' + shadowCasters + ' shadows'
         }
     }
 })

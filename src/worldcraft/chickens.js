@@ -4,7 +4,9 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 
 import { noa } from './engine'
-import { setMeshShadows } from './shadows'
+import { setCreatureShadows } from './shadows'
+import { decay, smooth, getTerrainHeight, registerCreatureMesh } from './utils'
+import { registerCreature, isCreatureEnabled } from './settings'
 
 
 /*
@@ -213,12 +215,7 @@ function createChickenMesh() {
     tailTop.position.set(0, 0.46, -0.26)
     tailTop.rotation.x = -0.6
 
-    // Register all child meshes with noa's rendering + shadows
-    var allMeshes = root.getChildMeshes()
-    allMeshes.forEach(function (m) {
-        noa.rendering.addMeshToScene(m)
-        setMeshShadows(m, true)
-    })
+    registerCreatureMesh(root, [body], setCreatureShadows)
 
     return {
         root: root,
@@ -243,14 +240,6 @@ var NUM_CHICKENS = 8
 var SPAWN_RADIUS = 25
 
 var chickenEntities = []
-
-function getTerrainHeight(x, z) {
-    for (var y = 40; y > 0; y--) {
-        var block = noa.getBlock(x, y, z)
-        if (block !== 0) return y + 1
-    }
-    return 15
-}
 
 function spawnChicken(px, py, pz) {
     var chickenMesh = createChickenMesh()
@@ -301,7 +290,16 @@ function spawnChicken(px, py, pz) {
 //   Initial chicken spawn (delayed to let terrain generate)
 // ============================================================
 
-setTimeout(function () {
+function removeAllChickens() {
+    for (var i = chickenEntities.length - 1; i >= 0; i--) {
+        noa.entities.deleteEntity(chickenEntities[i].eid)
+    }
+    chickenEntities.length = 0
+    console.log('[worldcraft] All chickens removed')
+}
+
+function spawnAllChickens() {
+    if (!isCreatureEnabled('chickens')) return
     var playerPos = noa.entities.getPositionData(noa.playerEntity).position
     var spawned = 0
 
@@ -319,6 +317,15 @@ setTimeout(function () {
     }
 
     console.log('[worldcraft] Spawned', spawned, 'chickens')
+}
+
+registerCreature('chickens', 'Chickens', {
+    onEnable: function () { spawnAllChickens() },
+    onDisable: function () { removeAllChickens() },
+})
+
+setTimeout(function () {
+    spawnAllChickens()
 }, 3400)
 
 
@@ -435,8 +442,9 @@ function animateChicken(chicken, dt) {
             chicken.mesh.beak.position.z = 0.35 + peckBob * 0.06
 
             // legs settle
-            legs.l.rotation.x *= 0.9
-            legs.r.rotation.x *= 0.9
+            var peckDecay90 = decay(0.9, dt)
+            legs.l.rotation.x *= peckDecay90
+            legs.r.rotation.x *= peckDecay90
 
             // wings relaxed
             wings.l.rotation.z = 0.15
@@ -452,15 +460,17 @@ function animateChicken(chicken, dt) {
 
         default: // idle
             // smoothly return legs to neutral
-            legs.l.rotation.x *= 0.85
-            legs.r.rotation.x *= 0.85
+            var idleDecay85 = decay(0.85, dt)
+            legs.l.rotation.x *= idleDecay85
+            legs.r.rotation.x *= idleDecay85
 
             // head returns to neutral
-            chicken.mesh.head.position.y += (0.46 - chicken.mesh.head.position.y) * 0.1
-            chicken.mesh.head.position.z += (0.22 - chicken.mesh.head.position.z) * 0.1
-            chicken.mesh.beak.position.y += (0.43 - chicken.mesh.beak.position.y) * 0.1
-            chicken.mesh.beak.position.z += (0.35 - chicken.mesh.beak.position.z) * 0.1
-            chicken.mesh.wattle.position.y += (0.34 - chicken.mesh.wattle.position.y) * 0.1
+            var smoothFactor = smooth(0.1, dt)
+            chicken.mesh.head.position.y += (0.46 - chicken.mesh.head.position.y) * smoothFactor
+            chicken.mesh.head.position.z += (0.22 - chicken.mesh.head.position.z) * smoothFactor
+            chicken.mesh.beak.position.y += (0.43 - chicken.mesh.beak.position.y) * smoothFactor
+            chicken.mesh.beak.position.z += (0.35 - chicken.mesh.beak.position.z) * smoothFactor
+            chicken.mesh.wattle.position.y += (0.34 - chicken.mesh.wattle.position.y) * smoothFactor
 
             // idle head tilt (chickens look around)
             chicken.walkPhase += 1.5 * (dt / 1000)
@@ -471,7 +481,7 @@ function animateChicken(chicken, dt) {
             wings.r.rotation.z = -0.15
 
             // gentle body sway
-            chicken.mesh.root.rotation.z *= 0.9
+            chicken.mesh.root.rotation.z *= decay(0.9, dt)
 
             // lazy tail
             chicken.mesh.tailMain.rotation.y = Math.sin(chicken.walkPhase) * 0.08

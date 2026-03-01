@@ -4,7 +4,9 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 
 import { noa } from './engine'
-import { setMeshShadows } from './shadows'
+import { setCreatureShadows } from './shadows'
+import { getTerrainHeight, registerCreatureMesh } from './utils'
+import { registerCreature, isCreatureEnabled } from './settings'
 
 
 /*
@@ -375,11 +377,8 @@ function createButterflyMesh(variantIndex) {
     legBR.rotation.z = 0.2
 
     // Register all child meshes with noa
-    var allMeshes = root.getChildMeshes()
-    allMeshes.forEach(function (m) {
-        noa.rendering.addMeshToScene(m)
-        setMeshShadows(m, true)
-    })
+    // Flying creatures: no shadow casting (too high)
+    registerCreatureMesh(root, [], setCreatureShadows)
 
     return {
         root: root,
@@ -427,14 +426,6 @@ var playerGrabbed = false
 var grabberEntity = null
 
 
-function getTerrainHeightFast(x, z) {
-    for (var y = 50; y > 0; y--) {
-        if (noa.getBlock(x, y, z) !== 0) return y + 1
-    }
-    return 15
-}
-
-
 function spawnButterfly(px, py, pz, variantIndex) {
     var mesh = createButterflyMesh(variantIndex)
 
@@ -471,7 +462,7 @@ function spawnButterfly(px, py, pz, variantIndex) {
 
         // Wing animation
         flapPhase: Math.random() * Math.PI * 2,
-        flapSpeed: 3.5 + Math.random() * 1.5,   // butterflies flap slower than birds
+        flapSpeed: 7.0 + Math.random() * 3.0,   // butterflies flap fast
 
         // Gentle floating
         floatPhase: Math.random() * Math.PI * 2,
@@ -502,7 +493,16 @@ function spawnButterfly(px, py, pz, variantIndex) {
 //   Delayed spawn
 // ============================================================
 
-setTimeout(function () {
+function removeAllButterflies() {
+    for (var i = butterflyEntities.length - 1; i >= 0; i--) {
+        noa.entities.deleteEntity(butterflyEntities[i].eid)
+    }
+    butterflyEntities.length = 0
+    console.log('[worldcraft] All butterflies removed')
+}
+
+function spawnAllButterflies() {
+    if (!isCreatureEnabled('butterflies')) return
     var playerPos = noa.entities.getPositionData(noa.playerEntity).position
     var spawned = 0
 
@@ -511,9 +511,8 @@ setTimeout(function () {
         var dist = 10 + Math.random() * SPAWN_RADIUS
         var sx = playerPos[0] + Math.cos(angle) * dist
         var sz = playerPos[2] + Math.sin(angle) * dist
-        var sy = getTerrainHeightFast(Math.floor(sx), Math.floor(sz))
+        var sy = getTerrainHeight(Math.floor(sx), Math.floor(sz))
 
-        // Spawn high above terrain
         if (sy > 5 && sy < 45) {
             var spawnY = sy + 8 + Math.random() * 12
             spawnButterfly(sx, spawnY, sz, spawned)
@@ -522,6 +521,15 @@ setTimeout(function () {
     }
 
     console.log('[worldcraft] Spawned', spawned, 'giant butterflies')
+}
+
+registerCreature('butterflies', 'Butterflies', {
+    onEnable: function () { spawnAllButterflies() },
+    onDisable: function () { removeAllButterflies() },
+})
+
+setTimeout(function () {
+    spawnAllButterflies()
 }, 5000)  // after birds
 
 
@@ -670,7 +678,7 @@ function updateButterflyAI(bfly, dt) {
 
         // Gentle altitude changes — soar up and down like a real paraglider
         var targetY = FLY_MIN_Y + 5 + Math.sin(bfly.floatPhase * 0.3) * 5
-        var groundY = getTerrainHeightFast(Math.floor(pos[0]), Math.floor(pos[2]))
+        var groundY = getTerrainHeight(Math.floor(pos[0]), Math.floor(pos[2]))
         if (targetY < groundY + 5) targetY = groundY + 5
 
         bfly.vy = (targetY - pos[1]) * 1.5
@@ -765,7 +773,7 @@ function updateButterflyAI(bfly, dt) {
     }
 
     // Avoid terrain
-    var groundY = getTerrainHeightFast(Math.floor(pos[0]), Math.floor(pos[2]))
+    var groundY = getTerrainHeight(Math.floor(pos[0]), Math.floor(pos[2]))
     var clearance = pos[1] - groundY
     if (clearance < 4 && bfly.aiState !== 'swooping' && bfly.aiState !== 'carrying') {
         bfly.vy += (4 - clearance) * 3.0 * dtSec
@@ -811,9 +819,9 @@ function animateButterfly(bfly, dt) {
     // When carrying, flap harder (more effort!)
     if (bfly.aiState === 'carrying') {
         flapAngle *= 1.3
-        bfly.flapSpeed = 5.0 + Math.sin(bfly.flapPhase * 0.2) * 0.5  // work harder
+        bfly.flapSpeed = 10.0 + Math.sin(bfly.flapPhase * 0.2) * 1.0  // work harder
     } else {
-        bfly.flapSpeed = 3.5 + Math.random() * 0.02  // gentle
+        bfly.flapSpeed = 7.0 + Math.random() * 0.04  // gentle
     }
 
     mesh.wingPivotFL.rotation.z = flapAngle
@@ -821,7 +829,7 @@ function animateButterfly(bfly, dt) {
 
     // ---- Body rotation ----
     // Face direction of travel
-    mesh.root.rotation.y = -bfly.heading + Math.PI
+    mesh.root.rotation.y = bfly.heading
 
     // Body pitch — tilt slightly with vertical movement
     var targetPitch = bfly.pitch * 0.4

@@ -25,17 +25,19 @@ This is a **noa-engine** voxel game (Minecraft-like) using **Babylon.js** for re
 | `src/worldcraft/registration.js` | Block/material registration, exports `blockIDs` and `hotbarBlocks` |
 | `src/worldcraft/worldgen.js` | Terrain generation using `blockIDs` |
 | `src/worldcraft/entities.js` | Player character (Minecraft Steve-style box mesh) |
-| `src/worldcraft/pigs.js` | Pig mob — reference pattern for passive creatures |
-| `src/worldcraft/diggers.js` | Digger mob — reference pattern for creatures with special abilities |
+| `src/worldcraft/utils.js` | **Shared utilities** — `decay()`, `smooth()`, `getTerrainHeight()`, `registerCreatureMesh()` |
+| `src/worldcraft/shadows.js` | Shadow system, exports `setCreatureShadows()`, `setMeshShadows()` |
+| `src/worldcraft/pigs.js` | Pig mob — reference pattern for passive ground creatures |
+| `src/worldcraft/birds.js` | Bird mob — reference pattern for flying boid creatures |
+| `src/worldcraft/octopus.js` | Octopus mob — reference pattern for creatures with special abilities + per-instance materials |
 | `src/worldcraft/actions.js` | Controls, hotbar, block placing/breaking |
-| `src/worldcraft/shadows.js` | Shadow system, exports `setMeshShadows()` |
 | `src/worldcraft/index.js` | Entry point — imports all modules |
 
 ---
 
 ## Adding a CREATURE or MOB
 
-Create a new file at `src/worldcraft/<name>.js` following the established pattern from `pigs.js` and `diggers.js`.
+Create a new file at `src/worldcraft/<name>.js` following the established pattern from `pigs.js` (ground) or `birds.js` (flying).
 
 ### Required Structure (follow this exact pattern)
 
@@ -45,20 +47,23 @@ import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { noa } from './engine'
-import { setMeshShadows } from './shadows'
+import { setCreatureShadows } from './shadows'
+import { decay, smooth, getTerrainHeight, registerCreatureMesh } from './utils'
 
-// 2. MATERIALS — define shared materials with diffuse + emissive + specular
+// 2. MATERIALS — define shared materials with diffuse + ambient + emissive + specular
 // Use noa.rendering.makeStandardMaterial('unique_name')
+// ALWAYS set ambientColor = same as diffuseColor
 // Keep emissiveColor LOW (0.02-0.14) for subtle fill light
 // Keep specularColor LOW (0.0-0.1) for matte Minecraft look
-var bodyMat = noa.rendering.makeStandardMaterial('<name>_body')
-bodyMat.diffuseColor = new Color3(r, g, b)
-bodyMat.emissiveColor = new Color3(r*0.15, g*0.15, b*0.15)
-bodyMat.specularColor = new Color3(0.1, 0.1, 0.1)
-
-// 3. MESH BUILDER FUNCTION — returns { root, legs, head, tail, ... }
 var scene = noa.rendering.getScene()
 
+var bodyMat = noa.rendering.makeStandardMaterial('<name>_body')
+bodyMat.diffuseColor = new Color3(r, g, b)
+bodyMat.ambientColor = new Color3(r, g, b)   // always matches diffuseColor
+bodyMat.emissiveColor = new Color3(r*0.12, g*0.12, b*0.12)
+bodyMat.specularColor = new Color3(0.08, 0.08, 0.08)
+
+// 3. MESH BUILDER FUNCTION — returns { root, legs, head, tail, ... }
 function create<Name>Mesh() {
     // Root mesh (invisible parent)
     var root = new Mesh('<name>-root', scene)
@@ -72,12 +77,10 @@ function create<Name>Mesh() {
 
     // ... more body parts (head, legs, eyes, etc.)
 
-    // CRITICAL: Register ALL child meshes with noa renderer + shadows
-    var allMeshes = root.getChildMeshes()
-    allMeshes.forEach(function (m) {
-        noa.rendering.addMeshToScene(m)
-        setMeshShadows(m, true)
-    })
+    // CRITICAL: Register with noa + set up shadows using shared utility
+    // Pass [body] (or other large meshes) as shadow casters
+    // Pass [] for flying creatures too high/small to need shadows
+    registerCreatureMesh(root, [body], setCreatureShadows)
 
     return { root, legs: { fl, fr, bl, br }, head, tail }
 }
@@ -89,13 +92,6 @@ var NUM = 8        // how many to spawn
 var SPAWN_RADIUS = 25
 
 var entities = []
-
-function getTerrainHeight(x, z) {
-    for (var y = 40; y > 0; y--) {
-        if (noa.getBlock(x, y, z) !== 0) return y + 1
-    }
-    return 15
-}
 
 function spawn<Name>(px, py, pz) {
     var mesh = create<Name>Mesh()
@@ -109,7 +105,7 @@ function spawn<Name>(px, py, pz) {
         runningFriction: 0, standingFriction: 2,
         jumpImpulse: 6, jumpForce: 6, jumpTime: 200, airJumps: 0,
     })
-    // Add terrain collision
+    // Add terrain collision (skip for flying creatures)
     noa.entities.addComponent(eid, noa.entities.names.collideTerrain)
 
     var entity = {
@@ -122,7 +118,7 @@ function spawn<Name>(px, py, pz) {
     return entity
 }
 
-// 5. DELAYED SPAWN (wait for terrain)
+// 5. DELAYED SPAWN (wait for terrain) — use shared getTerrainHeight
 setTimeout(function () {
     var playerPos = noa.entities.getPositionData(noa.playerEntity).position
     var spawned = 0
@@ -131,7 +127,7 @@ setTimeout(function () {
         var dist = 8 + Math.random() * SPAWN_RADIUS
         var sx = Math.floor(playerPos[0] + Math.cos(angle) * dist)
         var sz = Math.floor(playerPos[2] + Math.sin(angle) * dist)
-        var sy = getTerrainHeight(sx, sz)
+        var sy = getTerrainHeight(sx, sz, 40)  // use 40 for ground, 50 for flying
         if (sy > 10 && sy < 50) {
             spawn<Name>(sx + 0.5, sy + 0.5, sz + 0.5)
             spawned++
@@ -163,6 +159,7 @@ function updateAI(entity, dt) {
 }
 
 // 7. ANIMATION SYSTEM — beforeRender handler for visuals
+// Use decay() and smooth() from utils for frame-rate-independent animation
 function animate(entity, dt) {
     var moveState = noa.entities.getMovement(entity.eid)
     if (!moveState) return
@@ -176,10 +173,12 @@ function animate(entity, dt) {
         legs.bl.rotation.x = -swing
         entity.mesh.root.rotation.y = moveState.heading
     } else {
-        legs.fl.rotation.x *= 0.85
-        legs.fr.rotation.x *= 0.85
-        legs.bl.rotation.x *= 0.85
-        legs.br.rotation.x *= 0.85
+        // Frame-rate-independent decay — ALWAYS use decay() from utils
+        var d = decay(0.85, dt)
+        legs.fl.rotation.x *= d
+        legs.fr.rotation.x *= d
+        legs.bl.rotation.x *= d
+        legs.br.rotation.x *= d
     }
 }
 
@@ -202,6 +201,8 @@ noa.on('beforeRender', function (dt) {
         animate(entities[i], dt)
     }
 })
+
+console.log('[worldcraft] <Name> module loaded!')
 ```
 
 ### Then register in index.js
@@ -217,14 +218,30 @@ Add `import './<name>'` to `src/worldcraft/index.js` (after existing creature im
 - For animated pivots (swinging limbs), create invisible `new Mesh('pivot-name', scene)` parents
 - Use `mesh.rotation.z` for ear tilts, `mesh.rotation.x` for leg swing, `mesh.rotation.y` for facing direction
 - Assign UNIQUE material names (first arg to `makeStandardMaterial`) — duplicates crash
+- ALWAYS set `ambientColor` equal to `diffuseColor` on every material
+
+### Animation Guidelines
+
+- **ALWAYS** use `decay(factor, dt)` for multiplicative decay (e.g. leg settling, rotation dampening)
+- **ALWAYS** use `smooth(factor, dt)` for interpolation toward a target (e.g. banking, posture smoothing)
+- **NEVER** use raw `*= 0.85` or `* 0.1` — these are frame-rate dependent
+- Common decay factors: `0.85` (fast settle), `0.90` (medium), `0.95` (slow/heavy)
+- Common smooth factors: `0.05` (slow/heavy), `0.10` (medium), `0.15` (snappy)
+
+### Shadow Guidelines
+
+- **Ground creatures**: pass `[body]` to `registerCreatureMesh` — only body casts shadow
+- **Flying creatures (high altitude)**: pass `[]` — no shadow casting (too high/small)
+- **Flying creatures (low altitude)**: pass `[body]` — body casts shadow (e.g. elephants, pegasus)
 
 ### AI Behavior Ideas
 
 - **Passive**: wander + idle (like pigs)
 - **Special ability**: sniff → dig cycle (like diggers — they break blocks with `noa.setBlock(0, x, y, z)`)
 - **Hostile**: track player position via `noa.entities.getPositionData(noa.playerEntity).position`
-- **Flying**: skip `collideTerrain`, set Y velocity manually
+- **Flying**: skip `collideTerrain`, set gravity to 0, control velocity directly (like birds)
 - **Jumping**: set `moveState.jumping = true` when stuck (speed < threshold)
+- **Camouflage**: sample surrounding blocks and change material colors (like octopus)
 
 ---
 
@@ -259,32 +276,7 @@ Modify `src/worldcraft/registration.js` to add the new block.
        material: ['top_mat', 'bottom_mat', 'side_mat'],
    })
 
-   // Transparent block:
-   blockIDs.glass = reg.registerBlock(_id++, {
-       material: 'glass',
-       opaque: false,
-   })
-
-   // Fluid block:
-   blockIDs.lava = reg.registerBlock(_id++, {
-       material: 'lava',
-       fluid: true,
-   })
-
-   // Non-solid (walk-through):
-   blockIDs.flower = reg.registerBlock(_id++, {
-       material: 'flower',
-       opaque: false,
-       solid: false,
-   })
-
-   // Custom mesh block (like grass decoration):
-   blockIDs.custom = reg.registerBlock(_id++, {
-       blockMesh: someMesh,
-       opaque: false,
-       solid: false,
-       onCustomMeshCreate: (mesh) => { /* position/rotate */ },
-   })
+   // Transparent / fluid / non-solid — see block property reference below
    ```
 
 3. **Add to hotbar** (if placeable by player) — add to the `hotbarBlocks` array:
@@ -328,9 +320,9 @@ After adding content:
 4. Check browser console for errors — common issues:
    - Duplicate material names → crash
    - Missing texture import → invisible block
-   - Forgetting `noa.rendering.addMeshToScene(m)` → invisible creature
-   - Forgetting `setMeshShadows(m, true)` → no shadows on creature
+   - Forgetting `registerCreatureMesh()` → invisible creature with no shadows
    - Missing import in `index.js` → module never loads
+   - Using raw `*= 0.85` instead of `decay(0.85, dt)` → frame-rate dependent animation
 
 ## Important Constraints
 
@@ -340,3 +332,4 @@ After adding content:
 - Creature files are self-contained modules — they self-register via `noa.on('tick', ...)` and `noa.on('beforeRender', ...)`
 - Block IDs auto-increment via `_id++` — just add new blocks at the end
 - Textures go in `src/textures/` as PNG files
+- Use `var` throughout (not `let`/`const`) — this is the codebase convention

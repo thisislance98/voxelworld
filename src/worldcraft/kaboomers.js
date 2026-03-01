@@ -4,7 +4,9 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 
 import { noa } from './engine'
-import { setMeshShadows } from './shadows'
+import { setCreatureShadows } from './shadows'
+import { decay, getTerrainHeight, registerCreatureMesh } from './utils'
+import { registerCreature, isCreatureEnabled } from './settings'
 
 
 /*
@@ -405,11 +407,7 @@ function createKaboomerMesh(hatIndex) {
     }
 
     // Register all meshes
-    var allMeshes = root.getChildMeshes()
-    allMeshes.forEach(function (m) {
-        noa.rendering.addMeshToScene(m)
-        setMeshShadows(m, true)
-    })
+    registerCreatureMesh(root, [body], setCreatureShadows)
 
     return {
         root: root,
@@ -457,11 +455,7 @@ function createBombMesh() {
     spark.position.y = 0.38
     spark.position.x = 0.03
 
-    var allMeshes = root.getChildMeshes()
-    allMeshes.forEach(function (m) {
-        noa.rendering.addMeshToScene(m)
-        setMeshShadows(m, true)
-    })
+    registerCreatureMesh(root, [bombBody], setCreatureShadows)
 
     return {
         root: root,
@@ -597,14 +591,6 @@ var SPAWN_RADIUS = 30
 
 var kaboomerEntities = []
 
-function getTerrainHeight(x, z) {
-    for (var y = 40; y > 0; y--) {
-        var block = noa.getBlock(x, y, z)
-        if (block !== 0) return y + 1
-    }
-    return 15
-}
-
 function spawnKaboomer(px, py, pz) {
     var hatIndex = Math.floor(Math.random() * hatBuilders.length)
     var mesh = createKaboomerMesh(hatIndex)
@@ -664,7 +650,16 @@ function spawnKaboomer(px, py, pz) {
 //   Initial spawn (delayed for terrain generation)
 // ============================================================
 
-setTimeout(function () {
+function removeAllKaboomers() {
+    for (var i = kaboomerEntities.length - 1; i >= 0; i--) {
+        noa.entities.deleteEntity(kaboomerEntities[i].eid)
+    }
+    kaboomerEntities.length = 0
+    console.log('[worldcraft] All kaboomers removed')
+}
+
+function spawnAllKaboomers() {
+    if (!isCreatureEnabled('kaboomers')) return
     var playerPos = noa.entities.getPositionData(noa.playerEntity).position
     var spawned = 0
 
@@ -673,7 +668,7 @@ setTimeout(function () {
         var dist = 10 + Math.random() * SPAWN_RADIUS
         var sx = Math.floor(playerPos[0] + Math.cos(angle) * dist)
         var sz = Math.floor(playerPos[2] + Math.sin(angle) * dist)
-        var sy = getTerrainHeight(sx, sz)
+        var sy = getTerrainHeight(sx, sz, 40)
 
         if (sy > 10 && sy < 50) {
             spawnKaboomer(sx + 0.5, sy + 0.5, sz + 0.5)
@@ -682,6 +677,15 @@ setTimeout(function () {
     }
 
     console.log('[worldcraft] Spawned', spawned, 'Bomb Kaboomers!')
+}
+
+registerCreature('kaboomers', 'Kaboomers', {
+    onEnable: function () { spawnAllKaboomers() },
+    onDisable: function () { removeAllKaboomers() },
+})
+
+setTimeout(function () {
+    spawnAllKaboomers()
 }, 5000)  // after pigs and diggers
 
 
@@ -813,7 +817,7 @@ function animateKaboomer(kab, dt) {
 
     // Squash & stretch decay
     if (kab.squashAmount > 0) {
-        kab.squashAmount *= 0.90
+        kab.squashAmount *= decay(0.90, dt)
         if (kab.squashAmount < 0.01) kab.squashAmount = 0
     }
 
@@ -827,7 +831,7 @@ function animateKaboomer(kab, dt) {
         if (kab.aiAction === 'jumping' || kab.aiAction === 'walk') {
             kab.propellerSpeed = Math.min(kab.propellerSpeed + dtSec * 15, 20)
         } else {
-            kab.propellerSpeed *= 0.95
+            kab.propellerSpeed *= decay(0.95, dt)
         }
         mesh.propPivot.rotation.y += kab.propellerSpeed * dtSec
     }
@@ -911,9 +915,11 @@ function animateKaboomer(kab, dt) {
             mesh.armR.rotation.x = 0
 
             // Legs neutral
-            mesh.legL.rotation.x *= 0.85
-            mesh.legR.rotation.x *= 0.85
-            mesh.root.rotation.z *= 0.9
+            var landedDecay85 = decay(0.85, dt)
+            var landedDecay90 = decay(0.90, dt)
+            mesh.legL.rotation.x *= landedDecay85
+            mesh.legR.rotation.x *= landedDecay85
+            mesh.root.rotation.z *= landedDecay90
             break
 
         default:  // idle
@@ -921,14 +927,16 @@ function animateKaboomer(kab, dt) {
             kab.bouncePhase += dtSec * 3
             var idleBounce = Math.sin(kab.bouncePhase) * 0.01
 
+            var idleDecay85 = decay(0.85, dt)
+            var idleDecay90 = decay(0.90, dt)
             mesh.head.position.y = 0.48 + idleBounce
-            mesh.legL.rotation.x *= 0.85
-            mesh.legR.rotation.x *= 0.85
-            mesh.armL.rotation.x *= 0.85
-            mesh.armR.rotation.x *= 0.85
-            mesh.armL.rotation.z *= 0.85
-            mesh.armR.rotation.z *= 0.85
-            mesh.root.rotation.z *= 0.9
+            mesh.legL.rotation.x *= idleDecay85
+            mesh.legR.rotation.x *= idleDecay85
+            mesh.armL.rotation.x *= idleDecay85
+            mesh.armR.rotation.x *= idleDecay85
+            mesh.armL.rotation.z *= idleDecay85
+            mesh.armR.rotation.z *= idleDecay85
+            mesh.root.rotation.z *= idleDecay90
             break
     }
 }

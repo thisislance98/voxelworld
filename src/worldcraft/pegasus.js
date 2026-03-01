@@ -4,7 +4,9 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 
 import { noa } from './engine'
-import { setMeshShadows } from './shadows'
+import { setCreatureShadows } from './shadows'
+import { decay, smooth, getTerrainHeight, registerCreatureMesh } from './utils'
+import { registerCreature, isCreatureEnabled } from './settings'
 
 
 /*
@@ -498,11 +500,8 @@ function createPegasusMesh() {
     // Register all meshes
     // =========================
 
-    var allMeshes = root.getChildMeshes()
-    allMeshes.forEach(function (m) {
-        noa.rendering.addMeshToScene(m)
-        setMeshShadows(m, true)
-    })
+    // Flying creature: only body casts shadow
+    registerCreatureMesh(root, [body], setCreatureShadows)
 
     return {
         root: root,
@@ -599,7 +598,16 @@ function spawnPegasus(px, py, pz) {
 //   Delayed spawn (wait for terrain)
 // ============================================================
 
-setTimeout(function () {
+function removeAllPegasus() {
+    for (var i = pegasusEntities.length - 1; i >= 0; i--) {
+        noa.entities.deleteEntity(pegasusEntities[i].eid)
+    }
+    pegasusEntities.length = 0
+    console.log('[worldcraft] All pegasus removed')
+}
+
+function spawnAllPegasus() {
+    if (!isCreatureEnabled('pegasus')) return
     var playerPos = noa.entities.getPositionData(noa.playerEntity).position
     var spawned = 0
 
@@ -615,6 +623,15 @@ setTimeout(function () {
     }
 
     console.log('[worldcraft] Spawned', spawned, 'flying horses with riders')
+}
+
+registerCreature('pegasus', 'Pegasus', {
+    onEnable: function () { spawnAllPegasus() },
+    onDisable: function () { removeAllPegasus() },
+})
+
+setTimeout(function () {
+    spawnAllPegasus()
 }, 4500)
 
 
@@ -705,16 +722,17 @@ function updatePegasusAI(peg, dt) {
             body.velocity[2] = Math.cos(peg.targetHeading) * peg.flySpeed
 
             // Reduce bank
-            peg.bankAngle *= 0.95
+            peg.bankAngle *= decay(0.95, dt)
             break
 
         case 'glide':
             // Slow gentle flight
             moveState.running = false
-            body.velocity[0] *= 0.98
-            body.velocity[2] *= 0.98
+            var glideDecay98 = decay(0.98, dt)
+            body.velocity[0] *= glideDecay98
+            body.velocity[2] *= glideDecay98
 
-            peg.bankAngle *= 0.95
+            peg.bankAngle *= decay(0.95, dt)
             break
     }
 
@@ -775,12 +793,13 @@ function animatePegasus(peg, dt) {
     // Bank into turns
     var targetBank = peg.bankAngle || 0
     var currentBank = mesh.root.rotation.z || 0
-    mesh.root.rotation.z = currentBank + (targetBank - currentBank) * 0.05
+    var smoothFactor05 = smooth(0.05, dt)
+    mesh.root.rotation.z = currentBank + (targetBank - currentBank) * smoothFactor05
 
     // Slight pitch based on vertical velocity
     var targetPitch = -peg.verticalVel * 0.06
     var currentPitch = mesh.root.rotation.x || 0
-    mesh.root.rotation.x = currentPitch + (targetPitch - currentPitch) * 0.05
+    mesh.root.rotation.x = currentPitch + (targetPitch - currentPitch) * smoothFactor05
 
     // --- Head bob ---
     mesh.headPivot.rotation.x = Math.sin(peg.wingPhase * 0.5) * 0.08

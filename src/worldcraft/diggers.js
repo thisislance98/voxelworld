@@ -5,7 +5,9 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 
 import { noa } from './engine'
-import { setMeshShadows } from './shadows'
+import { setCreatureShadows } from './shadows'
+import { decay, getTerrainHeight, registerCreatureMesh } from './utils'
+import { registerCreature, isCreatureEnabled } from './settings'
 
 
 /*
@@ -234,11 +236,7 @@ function createDiggerMesh() {
     tail.rotation.x = 0.3
 
     // Register all child meshes with noa's rendering
-    var allMeshes = root.getChildMeshes()
-    allMeshes.forEach(function (m) {
-        noa.rendering.addMeshToScene(m)
-        setMeshShadows(m, true)
-    })
+    registerCreatureMesh(root, [body], setCreatureShadows)
 
     return {
         root: root,
@@ -261,14 +259,6 @@ var SPAWN_RADIUS = 30
 
 // track all digger entities for AI + animation
 var diggerEntities = []
-
-function getTerrainHeight(x, z) {
-    for (var y = 40; y > 0; y--) {
-        var block = noa.getBlock(x, y, z)
-        if (block !== 0) return y + 1
-    }
-    return 15
-}
 
 function spawnDigger(px, py, pz) {
     var diggerMesh = createDiggerMesh()
@@ -322,7 +312,16 @@ function spawnDigger(px, py, pz) {
 //   Initial digger spawn (delayed for terrain generation)
 // ============================================================
 
-setTimeout(function () {
+function removeAllDiggers() {
+    for (var i = diggerEntities.length - 1; i >= 0; i--) {
+        noa.entities.deleteEntity(diggerEntities[i].eid)
+    }
+    diggerEntities.length = 0
+    console.log('[worldcraft] All diggers removed')
+}
+
+function spawnAllDiggers() {
+    if (!isCreatureEnabled('diggers')) return
     var playerPos = noa.entities.getPositionData(noa.playerEntity).position
     var spawned = 0
 
@@ -331,9 +330,8 @@ setTimeout(function () {
         var dist = 10 + Math.random() * SPAWN_RADIUS
         var sx = Math.floor(playerPos[0] + Math.cos(angle) * dist)
         var sz = Math.floor(playerPos[2] + Math.sin(angle) * dist)
-        var sy = getTerrainHeight(sx, sz)
+        var sy = getTerrainHeight(sx, sz, 40)
 
-        // only spawn above sea level on solid ground
         if (sy > 10 && sy < 50) {
             spawnDigger(sx + 0.5, sy + 0.5, sz + 0.5)
             spawned++
@@ -341,6 +339,15 @@ setTimeout(function () {
     }
 
     console.log('[worldcraft] Spawned', spawned, 'diggers')
+}
+
+registerCreature('diggers', 'Diggers', {
+    onEnable: function () { spawnAllDiggers() },
+    onDisable: function () { removeAllDiggers() },
+})
+
+setTimeout(function () {
+    spawnAllDiggers()
 }, 4000)  // slightly after pigs
 
 
@@ -565,10 +572,11 @@ function animateDigger(digger, dt) {
             digger.mesh.head.position.y = 0.30 + Math.sin(digger.sniffPhase * 15) * 0.01
 
             // Legs settle to neutral
-            legs.fl.rotation.x *= 0.9
-            legs.fr.rotation.x *= 0.9
-            legs.bl.rotation.x *= 0.9
-            legs.br.rotation.x *= 0.9
+            var sniffDecay90 = decay(0.9, dt)
+            legs.fl.rotation.x *= sniffDecay90
+            legs.fr.rotation.x *= sniffDecay90
+            legs.bl.rotation.x *= sniffDecay90
+            legs.br.rotation.x *= sniffDecay90
 
             // Tail twitches excitedly
             digger.mesh.tail.rotation.y = Math.sin(digger.sniffPhase * 20) * 0.4
@@ -610,14 +618,15 @@ function animateDigger(digger, dt) {
 
         default:  // idle
             // Gently return to neutral
-            legs.fl.rotation.x *= 0.85
-            legs.fr.rotation.x *= 0.85
-            legs.bl.rotation.x *= 0.85
-            legs.br.rotation.x *= 0.85
+            var idleDecay85 = decay(0.85, dt)
+            legs.fl.rotation.x *= idleDecay85
+            legs.fr.rotation.x *= idleDecay85
+            legs.bl.rotation.x *= idleDecay85
+            legs.br.rotation.x *= idleDecay85
 
             // Nose returns to neutral
             var currentNose = nosePivot.rotation.x
-            nosePivot.rotation.x = currentNose * 0.9
+            nosePivot.rotation.x = currentNose * decay(0.9, dt)
 
             // Gentle idle breathing — nose twitches
             digger.walkPhase += 1.5 * (dt / 1000)

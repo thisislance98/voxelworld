@@ -4,7 +4,9 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 
 import { noa } from './engine'
-import { setMeshShadows } from './shadows'
+import { setCreatureShadows } from './shadows'
+import { smooth, getTerrainHeight, registerCreatureMesh } from './utils'
+import { registerCreature, isCreatureEnabled } from './settings'
 
 
 /*
@@ -167,12 +169,9 @@ function createBirdMesh() {
     tailR.position.set(0.08, 0.02, -0.48)
     tailR.rotation.y = -0.15
 
-    // Register all child meshes with noa's rendering + shadows
-    var allMeshes = root.getChildMeshes()
-    allMeshes.forEach(function (m) {
-        noa.rendering.addMeshToScene(m)
-        setMeshShadows(m, true)
-    })
+    // Register all child meshes with noa's rendering
+    // Flying creatures: no shadow casting (too high, too small)
+    registerCreatureMesh(root, [], setCreatureShadows)
 
     return {
         root: root,
@@ -270,14 +269,21 @@ function spawnBird(px, py, pz) {
 //   Initial spawn (delayed for terrain)
 // ============================================================
 
-setTimeout(function () {
+function removeAllBirds() {
+    for (var i = birdEntities.length - 1; i >= 0; i--) {
+        noa.entities.deleteEntity(birdEntities[i].eid)
+    }
+    birdEntities.length = 0
+    console.log('[worldcraft] All birds removed')
+}
+
+function spawnAllBirds() {
+    if (!isCreatureEnabled('birds')) return
     var playerPos = noa.entities.getPositionData(noa.playerEntity).position
-    // Spawn flock center right above the player so they're immediately visible
     flockCenter.x = playerPos[0] + (Math.random() - 0.5) * 8
-    flockCenter.y = playerPos[1] + 8 + Math.random() * 10  // 8-18 blocks above player
+    flockCenter.y = playerPos[1] + 8 + Math.random() * 10
     flockCenter.z = playerPos[2] + (Math.random() - 0.5) * 8
 
-    // Clamp to flight bounds
     if (flockCenter.y < FLY_MIN_Y) flockCenter.y = FLY_MIN_Y
     if (flockCenter.y > FLY_MAX_Y) flockCenter.y = FLY_MAX_Y
 
@@ -290,8 +296,16 @@ setTimeout(function () {
         spawnBird(sx, sy, sz)
     }
 
-    console.log('[worldcraft] Spawned', FLOCK_SIZE, 'flocking birds near player at',
-        'flock center:', flockCenter.x.toFixed(1), flockCenter.y.toFixed(1), flockCenter.z.toFixed(1))
+    console.log('[worldcraft] Spawned', FLOCK_SIZE, 'flocking birds')
+}
+
+registerCreature('birds', 'Birds', {
+    onEnable: function () { spawnAllBirds() },
+    onDisable: function () { removeAllBirds() },
+})
+
+setTimeout(function () {
+    spawnAllBirds()
 }, 4500)  // after diggers
 
 
@@ -436,7 +450,7 @@ function updateBirdAI(bird, dt) {
     }
 
     // Avoid terrain — check block below and steer up if close to ground
-    var groundY = getTerrainHeightFast(Math.floor(pos[0]), Math.floor(pos[2]))
+    var groundY = getTerrainHeight(Math.floor(pos[0]), Math.floor(pos[2]))
     var clearance = pos[1] - groundY
     if (clearance < 5) {
         steerY += (5 - clearance) * 3.0
@@ -508,18 +522,6 @@ function updateBirdAI(bird, dt) {
 
 
 // ============================================================
-//   Terrain height helper (lightweight)
-// ============================================================
-
-function getTerrainHeightFast(x, z) {
-    for (var y = 50; y > 0; y--) {
-        if (noa.getBlock(x, y, z) !== 0) return y + 1
-    }
-    return 15
-}
-
-
-// ============================================================
 //   Wing flap & banking animation
 // ============================================================
 
@@ -559,7 +561,7 @@ function animateBird(bird, dt) {
     bird._prevHeading = bird.heading
     var targetBank = headingDelta * -8  // bank proportional to turn rate
     targetBank = Math.max(-0.7, Math.min(0.7, targetBank))
-    bird.bankAngle += (targetBank - bird.bankAngle) * 0.15
+    bird.bankAngle += (targetBank - bird.bankAngle) * smooth(0.15, dt)
     mesh.root.rotation.z = bird.bankAngle
 
     // --- Head bob (subtle) ---
@@ -576,26 +578,10 @@ function animateBird(bird, dt) {
 //   Main tick & render hooks
 // ============================================================
 
-var birdDebugTimer = 0
-
 noa.on('tick', function (dt) {
     // Update flock center
     if (birdEntities.length > 0) {
         updateFlockCenter(dt)
-    }
-
-    // Periodic debug logging
-    birdDebugTimer += dt
-    if (birdDebugTimer > 5000 && birdEntities.length > 0) {
-        birdDebugTimer = 0
-        var b = birdEntities[0]
-        var pd = noa.entities.getPositionData(b.eid)
-        if (pd) {
-            var p = pd.position
-            console.log('[worldcraft] Bird flock status:', birdEntities.length, 'alive |',
-                'bird0 pos:', p[0].toFixed(1), p[1].toFixed(1), p[2].toFixed(1),
-                '| flock center:', flockCenter.x.toFixed(1), flockCenter.y.toFixed(1), flockCenter.z.toFixed(1))
-        }
     }
 
     // Update each bird

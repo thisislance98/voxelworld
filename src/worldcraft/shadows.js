@@ -58,3 +58,43 @@ export function setMeshShadows(mesh, shadows = false) {
         mesh.metadata[HAS_SHADOWS] = false
     }
 }
+
+
+/**
+ * For creature sub-meshes: receive shadows only (no shadow casting).
+ * This is much cheaper than full shadow casting — the shadow map
+ * doesn't need to include these meshes.
+ */
+export function setMeshReceiveShadowsOnly(mesh) {
+    if (!mesh.metadata) mesh.metadata = {}
+    if (!mesh.isAnInstance) mesh.receiveShadows = true
+}
+
+
+/**
+ * Helper for creature mesh registration.
+ * Only the listed "big" meshes cast + receive shadows.
+ * All other child meshes only receive shadows (no casting).
+ * This dramatically cuts shadow caster count.
+ *
+ * @param {Mesh} root      — creature root mesh
+ * @param {Mesh[]} casters — the 1-3 biggest meshes that should cast shadows
+ */
+export function setCreatureShadows(root, casters) {
+    var casterSet = new Set(casters)
+    var allMeshes = root.getChildMeshes()
+    for (var i = 0; i < allMeshes.length; i++) {
+        var m = allMeshes[i]
+        if (casterSet.has(m)) {
+            setMeshShadows(m, true)
+        } else {
+            setMeshReceiveShadowsOnly(m)
+        }
+    }
+}
+
+
+// Expose shadow caster count for diagnostics
+export function getShadowCasterCount() {
+    return gen.getShadowMap().renderList.length
+}

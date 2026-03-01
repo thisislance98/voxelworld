@@ -4,8 +4,10 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 
 import { noa } from './engine'
-import { setMeshShadows } from './shadows'
+import { setCreatureShadows } from './shadows'
 import { blockIDs } from './registration'
+import { decay, getTerrainHeight, registerCreatureMesh } from './utils'
+import { registerCreature, isCreatureEnabled } from './settings'
 
 
 /*
@@ -266,11 +268,7 @@ function createSliderMesh() {
     armRPivot.rotation.z = -0.4
 
     // Register all child meshes with noa renderer and shadows
-    var allMeshes = root.getChildMeshes()
-    allMeshes.forEach(function (m) {
-        noa.rendering.addMeshToScene(m)
-        setMeshShadows(m, true)
-    })
+    registerCreatureMesh(root, [body], setCreatureShadows)
 
     return {
         root: root,
@@ -295,14 +293,6 @@ var NUM_SLIDERS = 6
 var SPAWN_RADIUS = 25
 
 var sliderEntities = []
-
-function getTerrainHeight(x, z) {
-    for (var y = 40; y > 0; y--) {
-        var block = noa.getBlock(x, y, z)
-        if (block !== 0) return y + 1
-    }
-    return 15
-}
 
 function spawnSlider(px, py, pz) {
     var mesh = createSliderMesh()
@@ -354,7 +344,16 @@ function spawnSlider(px, py, pz) {
 //   Initial slider spawn (delayed for terrain)
 // ============================================================
 
-setTimeout(function () {
+function removeAllSliders() {
+    for (var i = sliderEntities.length - 1; i >= 0; i--) {
+        noa.entities.deleteEntity(sliderEntities[i].eid)
+    }
+    sliderEntities.length = 0
+    console.log('[worldcraft] All sliders removed')
+}
+
+function spawnAllSliders() {
+    if (!isCreatureEnabled('sliders')) return
     var playerPos = noa.entities.getPositionData(noa.playerEntity).position
     var spawned = 0
 
@@ -363,7 +362,7 @@ setTimeout(function () {
         var dist = 8 + Math.random() * SPAWN_RADIUS
         var sx = Math.floor(playerPos[0] + Math.cos(angle) * dist)
         var sz = Math.floor(playerPos[2] + Math.sin(angle) * dist)
-        var sy = getTerrainHeight(sx, sz)
+        var sy = getTerrainHeight(sx, sz, 40)
 
         if (sy > 10 && sy < 50) {
             spawnSlider(sx + 0.5, sy + 0.5, sz + 0.5)
@@ -372,6 +371,15 @@ setTimeout(function () {
     }
 
     console.log('[worldcraft] Spawned', spawned, 'sliders')
+}
+
+registerCreature('sliders', 'Sliders', {
+    onEnable: function () { spawnAllSliders() },
+    onDisable: function () { removeAllSliders() },
+})
+
+setTimeout(function () {
+    spawnAllSliders()
 }, 3500)
 
 
@@ -499,18 +507,20 @@ function animateSlider(slider, dt) {
         slider.slideWobble += 1.5 * (dt / 1000)
 
         // Gentle body sway (breathing)
-        mesh.bodyPivot.rotation.z *= 0.92
+        var decay92 = decay(0.92, dt)
+        mesh.bodyPivot.rotation.z *= decay92
         mesh.bodyPivot.rotation.z += Math.sin(slider.slideWobble * 2) * 0.005
 
         // Arms relax to resting position
-        mesh.armLPivot.rotation.x *= 0.88
-        mesh.armRPivot.rotation.x *= 0.88
+        var decay88 = decay(0.88, dt)
+        mesh.armLPivot.rotation.x *= decay88
+        mesh.armRPivot.rotation.x *= decay88
         mesh.armLPivot.rotation.z = 0.4 + Math.sin(slider.slideWobble) * 0.03
         mesh.armRPivot.rotation.z = -0.4 - Math.sin(slider.slideWobble) * 0.03
 
         // Legs settle
-        mesh.legLPivot.rotation.x *= 0.88
-        mesh.legRPivot.rotation.x *= 0.88
+        mesh.legLPivot.rotation.x *= decay88
+        mesh.legRPivot.rotation.x *= decay88
     }
 }
 

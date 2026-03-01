@@ -203,12 +203,17 @@ function setTrunk(array, i, j, k, size) {
     array.set(i, j, k, blockIDs.wood)
 }
 
+// Max reach of tree canopy beyond trunk position (tall oak/spruce have radius 3)
+var TREE_CANOPY_REACH = 4
+
 function addTrees(array, cx, cy, cz) {
     var size = array.shape[0]
 
-    for (var i = 0; i < size; i++) {
+    // Scan a wider area so trees whose trunk is in a neighboring chunk
+    // still get their canopy blocks placed into THIS chunk
+    for (var i = -TREE_CANOPY_REACH; i < size + TREE_CANOPY_REACH; i++) {
         var x = cx + i
-        for (var k = 0; k < size; k++) {
+        for (var k = -TREE_CANOPY_REACH; k < size + TREE_CANOPY_REACH; k++) {
             var z = cz + k
 
             if (!hasTree(x, z)) continue

@@ -4,7 +4,9 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 
 import { noa } from './engine'
-import { setMeshShadows } from './shadows'
+import { setCreatureShadows } from './shadows'
+import { decay, smooth, getTerrainHeight, registerCreatureMesh } from './utils'
+import { registerCreature, isCreatureEnabled } from './settings'
 
 
 /*
@@ -342,11 +344,7 @@ function createSpeedPigMesh() {
     riderLegR.position.y = -0.11
 
     // Register ALL child meshes with noa
-    var allMeshes = root.getChildMeshes()
-    allMeshes.forEach(function (m) {
-        noa.rendering.addMeshToScene(m)
-        setMeshShadows(m, true)
-    })
+    registerCreatureMesh(root, [body], setCreatureShadows)
 
     return {
         root: root,
@@ -381,14 +379,6 @@ var NUM_SPEED_PIGS = 5
 var SPAWN_RADIUS = 30
 
 var speedPigEntities = []
-
-function getTerrainHeight(x, z) {
-    for (var y = 40; y > 0; y--) {
-        var block = noa.getBlock(x, y, z)
-        if (block !== 0) return y + 1
-    }
-    return 15
-}
 
 function spawnSpeedPig(px, py, pz) {
     var mesh = createSpeedPigMesh()
@@ -438,7 +428,16 @@ function spawnSpeedPig(px, py, pz) {
 //   Delayed spawn (after terrain loads)
 // ============================================================
 
-setTimeout(function () {
+function removeAllSpeedPigs() {
+    for (var i = speedPigEntities.length - 1; i >= 0; i--) {
+        noa.entities.deleteEntity(speedPigEntities[i].eid)
+    }
+    speedPigEntities.length = 0
+    console.log('[worldcraft] All speed pigs removed')
+}
+
+function spawnAllSpeedPigs() {
+    if (!isCreatureEnabled('speedpigs')) return
     var playerPos = noa.entities.getPositionData(noa.playerEntity).position
     var spawned = 0
 
@@ -447,7 +446,7 @@ setTimeout(function () {
         var dist = 10 + Math.random() * SPAWN_RADIUS
         var sx = Math.floor(playerPos[0] + Math.cos(angle) * dist)
         var sz = Math.floor(playerPos[2] + Math.sin(angle) * dist)
-        var sy = getTerrainHeight(sx, sz)
+        var sy = getTerrainHeight(sx, sz, 40)
 
         if (sy > 10 && sy < 50) {
             spawnSpeedPig(sx + 0.5, sy + 0.5, sz + 0.5)
@@ -456,6 +455,15 @@ setTimeout(function () {
     }
 
     console.log('[worldcraft] Spawned', spawned, 'speed pigs!')
+}
+
+registerCreature('speedpigs', 'Speed Pigs', {
+    onEnable: function () { spawnAllSpeedPigs() },
+    onDisable: function () { removeAllSpeedPigs() },
+})
+
+setTimeout(function () {
+    spawnAllSpeedPigs()
 }, 3800)  // stagger after other creatures
 
 
@@ -598,29 +606,34 @@ function animateSpeedPig(entity, dt) {
         // === IDLE (pig catching its breath) ===
 
         // Legs settle
-        legs.fl.rotation.x *= 0.85
-        legs.fr.rotation.x *= 0.85
-        legs.bl.rotation.x *= 0.85
-        legs.br.rotation.x *= 0.85
+        var decay85 = decay(0.85, dt)
+        legs.fl.rotation.x *= decay85
+        legs.fr.rotation.x *= decay85
+        legs.bl.rotation.x *= decay85
+        legs.br.rotation.x *= decay85
 
         // Slow breathing motion on body
         entity.walkPhase += 2 * (dt / 1000)
 
         // Tail droops a bit
-        mesh.tailPivot.rotation.x = mesh.tailPivot.rotation.x * 0.9 + 0.1 * 0.1
-        mesh.tailPivot.rotation.y *= 0.9
+        var decay90 = decay(0.9, dt)
+        var smooth10 = smooth(0.1, dt)
+        mesh.tailPivot.rotation.x = mesh.tailPivot.rotation.x * decay90 + 0.1 * smooth10
+        mesh.tailPivot.rotation.y *= decay90
 
         // Rider settles but still looks nervous
         entity.riderPhase += 3 * (dt / 1000)
-        rider.pivot.rotation.z = rider.pivot.rotation.z * 0.9 + Math.sin(entity.riderPhase) * 0.05
-        rider.legLPivot.rotation.x *= 0.9
-        rider.legRPivot.rotation.x *= 0.9
-        rider.armLPivot.rotation.z *= 0.92
-        rider.armRPivot.rotation.z *= 0.92
+        rider.pivot.rotation.z = rider.pivot.rotation.z * decay90 + Math.sin(entity.riderPhase) * 0.05
+        rider.legLPivot.rotation.x *= decay90
+        rider.legRPivot.rotation.x *= decay90
+        var decay92 = decay(0.92, dt)
+        rider.armLPivot.rotation.z *= decay92
+        rider.armRPivot.rotation.z *= decay92
         rider.head.rotation.y = Math.sin(entity.riderPhase * 0.5) * 0.15  // nervously looking around
 
         // Mouth relaxes
-        rider.mouth.scaling.y = rider.mouth.scaling.y * 0.9 + 1.0 * 0.1
+        var mouthSmooth = smooth(0.1, dt)
+        rider.mouth.scaling.y = rider.mouth.scaling.y * (1 - mouthSmooth) + 1.0 * mouthSmooth
     }
 }
 

@@ -56,6 +56,37 @@
       transform: translate(-50%, -50%);
     }
 
+    /* ── FPS counter — Minecraft F3 style ── */
+    #fps-counter {
+      position: fixed;
+      top: 8px;
+      right: 8px;
+      z-index: 100;
+      color: #eee;
+      font-size: 11px;
+      line-height: 1.4;
+      text-shadow: 2px 2px 0px #3f3f3f;
+      background-color: rgba(0, 0, 0, 0.45);
+      padding: 6px 10px;
+      pointer-events: none;
+      font-family: 'Silkscreen', monospace;
+      min-width: 60px;
+      text-align: right;
+    }
+
+    #fps-counter .fps-value {
+      font-size: 16px;
+      color: #5f5;
+    }
+
+    #fps-counter .fps-value.fps-medium {
+      color: #ff5;
+    }
+
+    #fps-counter .fps-value.fps-low {
+      color: #f55;
+    }
+
     /* ── Controls overlay ── */
     #controls {
       position: fixed;
@@ -158,12 +189,235 @@
     #selected-block-name.fading {
       opacity: 0;
     }
+
+    /* ── Settings gear button ── */
+    #settings-btn {
+      position: fixed;
+      top: 8px;
+      right: 130px;
+      z-index: 101;
+      width: 32px;
+      height: 32px;
+      background: rgba(0, 0, 0, 0.45);
+      border: 2px solid rgba(255, 255, 255, 0.15);
+      color: #ccc;
+      font-size: 20px;
+      line-height: 28px;
+      text-align: center;
+      cursor: pointer;
+      font-family: 'Silkscreen', monospace;
+      transition: background 0.15s, color 0.15s;
+      pointer-events: auto;
+      image-rendering: pixelated;
+    }
+
+    #settings-btn:hover {
+      background: rgba(60, 60, 60, 0.7);
+      color: #fff;
+    }
+
+    #settings-btn.active {
+      background: rgba(80, 80, 80, 0.7);
+      color: #5f5;
+      border-color: rgba(95, 255, 95, 0.3);
+    }
+
+    /* ── Settings overlay ── */
+    #settings-overlay {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 200;
+      background: rgba(0, 0, 0, 0.65);
+      align-items: center;
+      justify-content: center;
+    }
+
+    #settings-overlay.open {
+      display: flex;
+    }
+
+    /* ── Settings panel (Minecraft-style) ── */
+    #settings-panel {
+      background: #2d2d2d;
+      border-style: solid;
+      border-width: 3px 4px 4px 3px;
+      border-color: #5a5a5a #1a1a1a #1a1a1a #5a5a5a;
+      padding: 0;
+      width: 380px;
+      max-height: 80vh;
+      display: flex;
+      flex-direction: column;
+      image-rendering: pixelated;
+    }
+
+    #settings-panel-header {
+      background: #3a3a3a;
+      border-bottom: 2px solid #1a1a1a;
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    #settings-panel-header h2 {
+      margin: 0;
+      color: #eee;
+      font-size: 14px;
+      font-family: 'Silkscreen', sans-serif;
+      text-shadow: 2px 2px 0px #1a1a1a;
+    }
+
+    #settings-close-btn {
+      width: 24px;
+      height: 24px;
+      background: #8b3333;
+      border-style: solid;
+      border-width: 2px;
+      border-color: #c66 #522 #522 #c66;
+      color: #fff;
+      font-size: 12px;
+      font-family: 'Silkscreen', monospace;
+      line-height: 20px;
+      text-align: center;
+      cursor: pointer;
+    }
+
+    #settings-close-btn:hover {
+      background: #a44;
+    }
+
+    #settings-body {
+      padding: 12px 16px;
+      overflow-y: auto;
+      max-height: 60vh;
+    }
+
+    .settings-section-title {
+      color: #aaa;
+      font-size: 10px;
+      font-family: 'Silkscreen', sans-serif;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      margin: 0 0 8px 0;
+      padding-bottom: 4px;
+      border-bottom: 1px solid #444;
+    }
+
+    /* ── Creature toggle row ── */
+    .creature-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px;
+      margin-bottom: 2px;
+      background: #383838;
+      border: 1px solid #2a2a2a;
+    }
+
+    .creature-toggle:hover {
+      background: #404040;
+    }
+
+    .creature-toggle-name {
+      color: #ddd;
+      font-size: 11px;
+      font-family: 'Silkscreen', sans-serif;
+      text-shadow: 1px 1px 0px #1a1a1a;
+    }
+
+    /* ── Minecraft-style toggle switch ── */
+    .toggle-switch {
+      position: relative;
+      width: 44px;
+      height: 20px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .toggle-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+      position: absolute;
+    }
+
+    .toggle-track {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: #555;
+      border-style: solid;
+      border-width: 2px;
+      border-color: #333 #777 #777 #333;
+      transition: background 0.15s;
+    }
+
+    .toggle-switch input:checked + .toggle-track {
+      background: #3a7a3a;
+      border-color: #2a5a2a #5a9a5a #5a9a5a #2a5a2a;
+    }
+
+    .toggle-knob {
+      position: absolute;
+      top: 2px;
+      left: 3px;
+      width: 14px;
+      height: 14px;
+      background: #999;
+      border-style: solid;
+      border-width: 1px;
+      border-color: #bbb #666 #666 #bbb;
+      transition: left 0.15s, background 0.15s;
+    }
+
+    .toggle-switch input:checked + .toggle-track .toggle-knob {
+      left: 25px;
+      background: #5f5;
+      border-color: #8f8 #3a3 #3a3 #8f8;
+    }
+
+    /* ── Settings footer ── */
+    #settings-footer {
+      padding: 8px 16px 10px;
+      border-top: 2px solid #1a1a1a;
+      text-align: center;
+    }
+
+    #settings-done-btn {
+      background: #4a4a4a;
+      border-style: solid;
+      border-width: 2px;
+      border-color: #6a6a6a #2a2a2a #2a2a2a #6a6a6a;
+      color: #ddd;
+      font-size: 12px;
+      font-family: 'Silkscreen', sans-serif;
+      padding: 6px 28px;
+      cursor: pointer;
+      text-shadow: 1px 1px 0px #1a1a1a;
+    }
+
+    #settings-done-btn:hover {
+      background: #5a5a5a;
+      color: #fff;
+    }
   </style>
-  <script type="module" crossorigin src="../assets/worldcraft.fffa856d.js"></script>
-  <link rel="modulepreload" crossorigin href="../assets/babylon.2221574f.js">
+  <script type="module" crossorigin src="../assets/worldcraft.1dd06071.js"></script>
+  <link rel="modulepreload" crossorigin href="../assets/babylon.0c5398e4.js">
 </head>
 
 <body>
+  <!-- FPS Counter -->
+  <div id="fps-counter">
+    <span class="fps-value">--</span> fps
+    <div id="fps-stats" style="font-size: 9px; color: #aaa; margin-top: 2px;"></div>
+  </div>
+
   <!-- Crosshair -->
   <div id="reticle"></div>
 
@@ -178,6 +432,26 @@
 
   <!-- Selected block name -->
   <div id="selected-block-name"></div>
+
+  <!-- Settings gear button -->
+  <div id="settings-btn" title="Settings">&#9881;</div>
+
+  <!-- Settings overlay -->
+  <div id="settings-overlay">
+    <div id="settings-panel">
+      <div id="settings-panel-header">
+        <h2>Settings</h2>
+        <div id="settings-close-btn">X</div>
+      </div>
+      <div id="settings-body">
+        <div class="settings-section-title">Creatures</div>
+        <div id="creature-toggles"></div>
+      </div>
+      <div id="settings-footer">
+        <div id="settings-done-btn">Done</div>
+      </div>
+    </div>
+  </div>
 
   <!-- Hotbar — built dynamically by actions.js -->
   <div id="hotbar"></div>

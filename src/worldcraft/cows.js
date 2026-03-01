@@ -4,7 +4,9 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 
 import { noa } from './engine'
-import { setMeshShadows } from './shadows'
+import { setCreatureShadows } from './shadows'
+import { decay, getTerrainHeight, registerCreatureMesh } from './utils'
+import { registerCreature, isCreatureEnabled } from './settings'
 
 
 /*
@@ -277,12 +279,7 @@ function createCowMesh() {
     tailTuft.parent = root
     tailTuft.position.set(0, 0.52, -0.66)
 
-    // Register all child meshes with noa's rendering + shadows
-    var allMeshes = root.getChildMeshes()
-    allMeshes.forEach(function (m) {
-        noa.rendering.addMeshToScene(m)
-        setMeshShadows(m, true)
-    })
+    registerCreatureMesh(root, [body], setCreatureShadows)
 
     return {
         root: root,
@@ -304,14 +301,6 @@ var NUM_COWS = 6
 var SPAWN_RADIUS = 30
 
 var cowEntities = []
-
-function getTerrainHeight(x, z) {
-    for (var y = 40; y > 0; y--) {
-        var block = noa.getBlock(x, y, z)
-        if (block !== 0) return y + 1
-    }
-    return 15
-}
 
 function spawnCow(px, py, pz) {
     var cowMesh = createCowMesh()
@@ -360,7 +349,16 @@ function spawnCow(px, py, pz) {
 //   Initial cow spawn (delayed to let terrain generate)
 // ============================================================
 
-setTimeout(function () {
+function removeAllCows() {
+    for (var i = cowEntities.length - 1; i >= 0; i--) {
+        noa.entities.deleteEntity(cowEntities[i].eid)
+    }
+    cowEntities.length = 0
+    console.log('[worldcraft] All cows removed')
+}
+
+function spawnAllCows() {
+    if (!isCreatureEnabled('cows')) return
     var playerPos = noa.entities.getPositionData(noa.playerEntity).position
     var spawned = 0
 
@@ -378,6 +376,15 @@ setTimeout(function () {
     }
 
     console.log('[worldcraft] Spawned', spawned, 'cows')
+}
+
+registerCreature('cows', 'Cows', {
+    onEnable: function () { spawnAllCows() },
+    onDisable: function () { removeAllCows() },
+})
+
+setTimeout(function () {
+    spawnAllCows()
 }, 3200)
 
 
@@ -461,10 +468,11 @@ function animateCow(cow, dt) {
         cow.mesh.root.rotation.y = moveState.heading
     } else {
         // smoothly return legs to neutral
-        legs.fl.rotation.x *= 0.85
-        legs.fr.rotation.x *= 0.85
-        legs.bl.rotation.x *= 0.85
-        legs.br.rotation.x *= 0.85
+        var decay85 = decay(0.85, dt)
+        legs.fl.rotation.x *= decay85
+        legs.fr.rotation.x *= decay85
+        legs.bl.rotation.x *= decay85
+        legs.br.rotation.x *= decay85
 
         // idle tail swish
         cow.walkPhase += 1.0 * (dt / 1000)
